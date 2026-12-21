@@ -13,14 +13,18 @@ async function findOrFail(id) {
 }
 
 export async function list(req, res) {
-  const { status, q } = req.query;
+  const { status, q, sort, order } = req.query;
   const filter = {};
   if (typeof status === 'string' && status) filter.status = status;
   if (typeof q === 'string' && q) {
     const rx = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ company: rx }, { role: rx }];
   }
-  res.json(await Application.find(filter).sort({ appliedDate: -1 }));
+  const sortField = ['company', 'role', 'appliedDate'].includes(sort)
+    ? sort
+    : 'appliedDate';
+  const sortDirection = order === 'asc' ? 1 : -1;
+  res.json(await Application.find(filter).sort({ [sortField]: sortDirection }));
 }
 
 export async function stats(req, res) {
