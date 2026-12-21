@@ -1,122 +1,94 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
+import ApplicationForm from "./components/ApplicationForm";
+import ApplicationList from "./components/ApplicationList";
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [items, setItems] = useState([]);
+  const [stats, setStats] = useState({ byStatus: {}, overdue: 0 });
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    const [list, summary] = await Promise.all([
+      api(`?${new URLSearchParams({ q, status })}`),
+      api("/stats"),
+    ]);
+    setItems(list);
+    setStats(summary);
+  }, [q, status]);
+
+  useEffect(() => {
+    load().catch((e) => setError(e.message));
+  }, [load]);
+
+  async function run(action) {
+    try {
+      setError("");
+      await action();
+      await load();
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    }
+  }
+
+  const send = (path, method, body) =>
+    run(() => api(path, { method, body: JSON.stringify(body) }));
+
+  async function save(form) {
+    const ok = await send(
+      editing ? `/${editing._id}` : "",
+      editing ? "PATCH" : "POST",
+      form,
+    );
+    if (ok) setEditing(null);
+    return ok;
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    <main>
+      <h1>Job Application Tracker</h1>
+      {error && <p role="alert">{error}</p>}
+      <div className="stats">
+        {Object.entries(stats.byStatus).map(([k, v]) => (
+          <span key={k} className={`badge ${k}`}>
+            {k}: {v}
+          </span>
+        ))}
+        <span className="badge overdue">Overdue: {stats.overdue}</span>
+      </div>
+      <ApplicationForm
+        key={editing?._id ?? "new"}
+        editing={editing}
+        onSave={save}
+        onCancel={() => setEditing(null)}
+      />
+      <input
+        placeholder="Search company or role"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <select value={status} onChange={(e) => setStatus(e.target.value)}>
+        <option value="">All statuses</option>
+        {["Applied", "Assessment", "Interview", "Offer", "Rejected"].map(
+          (s) => (
+            <option key={s}>{s}</option>
+          ),
+        )}
+      </select>
+      <ApplicationList
+        items={items}
+        onEdit={setEditing}
+        onStatus={(id, s) => send(`/${id}`, "PATCH", { status: s })}
+        onDelete={(id) =>
+          window.confirm("Delete this application?") &&
+          run(() => api(`/${id}`, { method: "DELETE" }))
+        }
+      />
+    </main>
+  );
 }
-
-export default App
